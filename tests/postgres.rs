@@ -30,7 +30,7 @@ async fn persistence_replay_rollup_pagination_and_http_handoff() {
         min_tick_size: "0.00000001".parse().unwrap(),
     };
     store
-        .configure(&[(symbol, None)], "integration test")
+        .configure(&[(symbol, Some(42))], "integration test")
         .await
         .unwrap();
     let batch = vec![trade(100, 1000), trade(101, 60_000), trade(102, 120_000)];
@@ -81,6 +81,20 @@ async fn persistence_replay_rollup_pagination_and_http_handoff() {
             .status(),
         401
     );
+    let catalog = client
+        .get(format!("http://{address}/v1/symbols"))
+        .bearer_auth("test-only")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Vec<serde_json::Value>>()
+        .await
+        .unwrap();
+    let entry = catalog.iter().find(|entry| entry["symbol"] == key).unwrap();
+    assert_eq!(entry["marketCapRank"], 42);
+    assert_eq!(entry["baseAsset"], "TEST");
     let query = format!("http://{address}/v1/history?symbol={key}&period=5m&through_id=103");
     let pending = tokio::spawn(async move {
         client

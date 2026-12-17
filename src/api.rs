@@ -85,7 +85,7 @@ async fn health(State(api): State<Api>) -> Response {
 }
 
 async fn symbols(State(api): State<Api>) -> Response {
-    match api.store.enabled().await {
+    match api.store.enabled_catalog().await {
         Ok(symbols) => Json(symbols).into_response(),
         Err(error) => {
             tracing::error!(%error);

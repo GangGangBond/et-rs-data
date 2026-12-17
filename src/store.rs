@@ -1,11 +1,21 @@
 use anyhow::{bail, Context, Result};
 use market_history::{rollup, AggTrade, Candle, History, Symbol, MINUTE_MS};
+use serde::Serialize;
 use sqlx::{postgres::PgPoolOptions, types::Json, PgPool, Row};
 use std::collections::BTreeMap;
 
 #[derive(Clone)]
 pub struct Store {
     pub pool: PgPool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CatalogSymbol {
+    #[serde(flatten)]
+    metadata: Symbol,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    market_cap_rank: Option<i32>,
 }
 
 impl Store {
@@ -34,8 +44,24 @@ impl Store {
     }
 
     pub async fn enabled(&self) -> Result<Vec<Symbol>> {
-        let rows: Vec<(Json<Symbol>,)> = sqlx::query_as("SELECT metadata FROM symbols WHERE enabled ORDER BY market_cap_rank NULLS LAST, symbol").fetch_all(&self.pool).await?;
-        Ok(rows.into_iter().map(|(symbol,)| symbol.0).collect())
+        let rows = self.enabled_catalog().await?;
+        Ok(rows.into_iter().map(|row| row.metadata).collect())
+    }
+
+    pub(crate) async fn enabled_catalog(&self) -> Result<Vec<CatalogSymbol>> {
+        let rows: Vec<(Json<Symbol>, Option<i32>)> = sqlx::query_as(
+            "SELECT metadata, market_cap_rank FROM symbols WHERE enabled
+             ORDER BY market_cap_rank NULLS LAST, symbol",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(Json(metadata), market_cap_rank)| CatalogSymbol {
+                metadata,
+                market_cap_rank,
+            })
+            .collect())
     }
 
     pub async fn checkpoint(&self, symbol: &str) -> Result<Option<u64>> {
